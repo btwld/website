@@ -4,7 +4,7 @@ import './ack.css'
 
 export function AckHome() {
   return (
-    <main className="ack-home not-prose">
+    <main id="nextra-skip-nav" tabIndex={-1} className="ack-home not-prose">
       <div className="ack-home-backdrop" aria-hidden="true">
         <div className="ack-home-grid" />
         <div className="ack-home-glow ack-home-glow-one" />
