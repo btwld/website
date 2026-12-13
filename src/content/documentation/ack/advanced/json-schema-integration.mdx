@@ -1,15 +1,416 @@
 ---
 title: JSON Schema Integration
-description: Export Ack schemas as JSON Schema to document APIs, forms, and LLM tools
+description: Import and export JSON Schema and generate Dart models from schema files
 ---
 
 # JSON Schema Integration
 
-Your Ack [schema](/documentation/ack/essentials/schemas) already describes your data's shape — so you can export it as JSON Schema (Draft-7) and reuse it to document an API, drive a form library, or define an LLM tool, all from one source of truth.
+Export any Ack [schema](/documentation/ack/essentials/schemas) as JSON Schema, and import a published JSON Schema document as an Ack schema.
 
-## Generating JSON schemas
+- **Export:** `toJsonSchema()` emits Draft-7 for native schemas. Imported schemas keep their Draft 2020-12 resources. See [Exporting JSON Schema](#exporting-json-schema).
+- **Import:** `Ack.fromJsonSchema()` reads Draft 2020-12 and Draft-7 documents. See [Importing published schemas](#importing-published-schemas).
+- **Models:** the generator compiles `.schema.json` files into Dart models. See [Generating Dart models from `.schema.json` files](#generating-dart-models-from-schemajson-files).
 
-Call `toJsonSchema()` on any `AckSchema` instance. This is the same generic Draft-7 renderer used by `schema.toSchemaModel().toJsonSchema()`.
+## Importing published schemas
+
+Use strict `Ack.fromJsonSchema()` to turn a decoded JSON Schema document
+(a map or boolean, not a JSON string) into an
+`AckSchema<Object, Object>`. The input dialect is draft 2020-12 or Draft-7
+(`http(s)://json-schema.org/draft-07/schema(#)`). Ack reads a document without
+`$schema` as Draft 2020-12 and ignores `dependencies` in that document.
+Other explicitly declared dialects are rejected.
+
+Only the declared `$schema` string is checked — a document is never matched
+against a dialect by shape. Draft-7 documents are evaluated under the same
+supported subset: tuple-form `items` (a Draft-7 array) is rejected, and `$ref`
+siblings are applied as in draft 2020-12. Draft-4 boolean `exclusiveMinimum`
+and `exclusiveMaximum` values are rejected, and Draft-4 `integer` rejects `1.0`
+where this importer accepts it.
+
+```dart
+import 'package:ack/ack.dart';
+
+final AckSchema<Object, Object> schema = Ack.fromJsonSchema({
+  'type': 'object',
+  'properties': {
+    'name': {'type': 'string'},
+    'age': {'type': 'integer', 'minimum': 0},
+  },
+  'required': ['name'],
+  'additionalProperties': false,
+});
+
+final user = schema.parse({'name': 'Ada', 'age': 36});
+final exported = schema.toJsonSchema();
+```
+
+The returned abstract `AckSchema<Object, Object>` composes with native
+Ack schemas; its runtime implementation is internal. It validates JSON values
+without injecting defaults or applying coercions. Parsing returns a detached,
+recursively unmodifiable value.
+Required means **key present**, not **non-null**; an omitted `type` does not
+implicitly require an object, string, or array. Integral numbers such as `1.0`
+match `integer`, and null array elements are supported.
+
+**Limits:** Import schemas from sources you trust. The cost of compiling and
+validating a schema can grow with nested composition and repeated references.
+Reuse the compiled validator when checking multiple values against the same
+schema. A `$dynamicRef` cycle or a schema nested several thousand levels deep
+can throw `StackOverflowError` during import
+([tracked for 2.0.x in #279](https://github.com/btwld/ack/issues/279)).
+
+### Importing an existing export
+
+Imported schemas export through the same `toJsonSchema()` as native schemas.
+You can import an existing export directly:
+
+```dart
+final document = Ack.object({'name': Ack.string()}).toJsonSchema();
+final AckSchema<Object, Object> schema = Ack.fromJsonSchema(document);
+final exportedAgain = schema.toJsonSchema();
+```
+
+`Ack.fromJsonSchema()` is the single import entry point and always imports
+strictly. The importer preserves supported JSON validation semantics,
+not the original Dart declaration: JSON cannot recover codecs, Dart model
+types, custom callbacks, or refinements that were absent from the export.
+Import rejects unsupported assertions it recognizes. Unrecognized keywords
+are retained as annotations.
+
+### Importing `format`
+
+By default, `Ack.fromJsonSchema()` treats `format` as an annotation (matching
+JSON Schema Draft 2020-12's default Core/Applicator/Validation vocabularies).
+Pass `assertFormats: true` (or declare the Draft 2020-12 `format-assertion`
+vocabulary in `$vocabulary`) to enable runtime format assertions for the full
+Draft 2020-12 format suite (`date-time`, `date`, `time`, `duration`, `email`,
+`idn-email`, `hostname`, `idn-hostname`, `ipv4`, `ipv6`, `uri`, `uri-reference`,
+`iri`, `iri-reference`, `uuid`, `uri-template`, `json-pointer`,
+`relative-json-pointer`, `regex`) as well as standard numeric format bounds
+(`int32`, `int64`, `uint32`, `uint64`, `float`, `double`):
+
+```dart
+final timestamp = Ack.fromJsonSchema(
+  {'type': 'string', 'format': 'date-time'},
+  assertFormats: true,
+);
+timestamp.parse('2024-02-29T12:34:56.123456789+02:00');
+```
+
+Date-time validation uses RFC 3339 syntax, calendar dates, offsets, and the
+bundled list of announced positive leap-second dates. The list is updated in
+Ack releases when IERS announces new leap seconds; validation never fetches
+data at runtime. Parsing preserves the original string, including its
+fractional precision and offset. It does not convert it to a Dart `DateTime`.
+
+Hostname and email domain assertions use the complete IANA IDNA2008
+derived-property registry pinned to Unicode 12.0.0, with contextual and Bidi
+checks using matching Unicode data. Disallowed and unassigned code points,
+including characters assigned after Unicode 12, are rejected after hostname
+input mapping. The data is bundled; validation does not fetch it at runtime.
+
+Ack does not bundle Unicode normalization tables, so its core has no extra
+dependencies. ASCII hostnames and email addresses need nothing more, except
+that `xn--` A-labels are checked for normalized form only when a normalizer is
+given. Pass an NFKC function as `unicodeNormalizer` to map compatibility
+forms such as full-width letters. Ack lowercases ASCII letters only. After
+normalization, non-ASCII uppercase letters disallowed by IDNA2008 are
+rejected. With `unorm.nfkc`, `ＥＸＡＭＰＬＥ.com` passes and `MÜNCHEN.de` fails.
+
+```dart
+import 'package:unorm_dart/unorm_dart.dart' as unorm;
+
+final host = Ack.fromJsonSchema(
+  {'type': 'string', 'format': 'idn-hostname'},
+  assertFormats: true,
+  unicodeNormalizer: unorm.nfkc,
+);
+host.parse('０１.example'); // Full-width digits map to "01.example".
+```
+
+Without a normalizer, Ack checks Unicode labels as given. The IDNA2008 code
+point, contextual and Bidi rules still apply. Compatibility forms that need
+mapping, such as full-width letters and digits, fail. A label that is not in
+normalized form, such as `a` followed by a combining accent, can pass. JSON
+Schema treats `format` checks as optional, so these results stay within the
+specification. The normalizer is not part of an exported JSON Schema; pass it
+again when you import the export.
+
+Export retains `format` in imported schemas. External JSON Schema validators may
+treat `format` as an annotation unless configured to assert it.
+
+### Supported import subset
+
+Draft-7 imports reject the `dependencies` keyword. Convert the schema to Draft
+2020-12 and use `dependentRequired` or `dependentSchemas`. Draft-7 lowering
+also rejects `dependencies` in imported 2020-12 schemas and reports the
+keyword’s JSON Pointer.
+
+Imported schemas share the parse input limit of 100 nested lists or maps
+along any path.
+
+| Area | Keywords |
+| --- | --- |
+| Schemas and types | Boolean schemas, `type` (including lists and `null`) |
+| Equality | `enum`, `const`, including nested JSON values and empty enums |
+| Objects | `properties`, `required`, boolean/schema `additionalProperties`, `patternProperties`, `propertyNames`, `minProperties`, `maxProperties`, `dependentRequired`, `dependentSchemas`, `unevaluatedProperties` |
+| Arrays | Single-schema `items`, `prefixItems`, `contains`, `minContains`, `maxContains`, `minItems`, `maxItems`, `uniqueItems`, `unevaluatedItems` |
+| Strings | `minLength`, `maxLength` (Unicode code points), `pattern` (unanchored ECMA-262 search in Unicode mode) |
+| Numbers | `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf` (exact decimal division) |
+| Composition | `anyOf`, `allOf`, exclusive `oneOf`, `not`, `if`/`then`/`else`; sibling assertions are intersected |
+| References | `$ref`, `$id`, `$anchor`, `$defs`, `definitions`, `$dynamicRef`, `$dynamicAnchor`, bundled offline 2020-12 meta-schemas; local/cross-document JSON Pointers and structural recursion |
+| Annotations | `title`, `description`, `default`, `examples`, `$comment`, `readOnly`, `writeOnly`, `deprecated`, `contentEncoding`, `contentMediaType`, `contentSchema`, `x-*` vendor extensions |
+| Format | Full Draft 2020-12 format suite and standard numeric formats (`int32`, `int64`, `uint32`, `uint64`, `float`, `double`); asserted when `assertFormats: true` or `$vocabulary` enables `format-assertion` |
+
+
+### Differences between native Ack and imported schemas
+
+| Keyword | Native Ack schema | Imported schema |
+| --- | --- | --- |
+| `matches` / `pattern` | `Ack.string().matches()` uses Dart's default `RegExp`, without `u`. | `pattern` compiles with ECMA-262's `u` flag. `.` matches one code point, and `\p{...}` is a Unicode property escape. A pattern that is invalid in Unicode mode fails import with an `invalid_schema` diagnostic. |
+| `multipleOf` | Divides exactly on the decimal digits of the number. | Same behavior. |
+| `format` | Constraints such as `email()` always assert. | An annotation by default. It asserts with `assertFormats: true` or a `format-assertion` vocabulary. |
+
+A native pattern can match differently after export and import. A native
+pattern that is invalid in Unicode mode exports a schema that this importer and
+Ajv reject. For example, an escaped hyphen outside a character class
+(`^\d{3}\-\d{4}$`) is invalid in Unicode mode; write the hyphen unescaped.
+`pattern` compiles with the `u` flag as the JSON Schema Test Suite requires
+and Ajv does by default, so `pattern: "^.$"` accepts `"😀"`.
+
+Both native `.multipleOf()` and imported `multipleOf` divide exactly, as the JSON Schema Test Suite requires,
+so `0.3` and `0.6` are multiples of `0.1`, `1e308` is a multiple of `0.5`, and
+an unrounded binary-float sum such as `0.1 + 0.2` (`0.30000000000000004`) is
+not.
+
+Unknown keywords, including non-`x-*` keywords, are accepted as annotations.
+An unsupported vocabulary marked as required (`true`) in `$vocabulary` fails
+import with `unsupported_vocabulary`; unsupported optional vocabularies do not.
+
+### References, default Draft 2020-12 export, and Draft-7 lowering
+
+Supply decoded documents by retrieval URI. Relative keys and references resolve
+against `baseUri`; nested `$id` values establish new resource scopes. When no
+base is provided, the importer uses `ack-import:///root.json`. The importer
+never reads files or fetches URLs (standard `https://json-schema.org/draft/2020-12/...`
+meta-schemas are bundled offline).
+
+```dart
+final AckSchema<Object, Object> schema = Ack.fromJsonSchema(
+  {r'$ref': r'types.json#/$defs/message'},
+  baseUri: Uri.parse('https://example.com/protocol/root.json'),
+  documents: {
+    Uri.parse('types.json'): {
+      r'$defs': {
+        'message': {
+          'type': 'object',
+          'properties': {'text': {'type': 'string'}},
+          'required': ['text'],
+        },
+      },
+    },
+  },
+);
+```
+
+In Ack 2.0, `schema.toJsonSchema()` and `schema.toSchemaModel()` **preserve
+imported Draft 2020-12 resources by default** (`$defs`, `$dynamicRef`,
+`unevaluatedProperties`, `prefixItems`, etc.). When you need a legacy
+self-contained Draft-7 document with root-scoped `definitions` and rewritten
+references, call `schema.toJsonSchemaDraft7()` or `schema.toSchemaModelDraft7()`
+(which throws `UnsupportedError` if the imported schema relies on 2020-12-only
+semantics). Format annotations are preserved. An asserted `format` causes
+lowering to report the keyword and its JSON Pointer.
+
+### Generating Dart models from `.schema.json` files
+
+With `ack_generator`, enable the opt-in `ack_generator:ack_json_schema` builder
+in `build.yaml` to compile any `lib/**/*.schema.json` Draft 2020-12 asset into
+Dart models:
+
+```yaml filename="build.yaml"
+targets:
+  $default:
+    builders:
+      ack_generator:ack_json_schema:
+        enabled: true
+        generate_for:
+          - lib/**/*.schema.json
+        options:
+          assert_formats: false
+          normalize_unicode: false
+```
+
+Set `normalize_unicode: true` to apply NFKC normalization when generated
+validators assert international hostname and email formats. Add `unorm_dart`
+to the consuming package's runtime `dependencies` with
+`dart pub add unorm_dart` before building.
+
+For example, save this document as `lib/person.schema.json`. The name
+`Person` under `$defs` supplies the Dart class name.
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Person": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "age": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "age"
+      ]
+    }
+  }
+}
+```
+
+Run `dart run build_runner build`. The builder writes `person.schema.dart`
+and `person.schema.g.dart` in one pass. Import `person.schema.dart` from
+another file in `lib`.
+
+```dart
+import 'person.schema.dart';
+
+final person = Person.parse({'name': 'Ada', 'age': 36});
+print(person.name);     // String
+print(person.toJson()); // {'name': 'Ada', 'age': 36}
+```
+
+- **Typed `@Schemable()` models** are emitted for named non-null objects,
+  `$ref` definitions, inline objects, string-keyed maps, arrays with non-null
+  items, primitives/bounds, string enums, and simple field unions.
+- **Validated value models** (wrapping `Ack.fromJsonSchema(...)`) are emitted
+  automatically for shapes that Dart classes cannot represent faithfully
+  without changing validation semantics (such as regex `pattern` assertions,
+  named scalar unions, recursive/dynamic `$dynamicRef` references, `oneOf`/`allOf`/`not`
+  composition, `multipleOf`, `unevaluatedProperties`, or a `format` keyword).
+- For programmatic code generation outside `build_runner`, call
+  `generateAckSchemaLibrary()` from `package:ack_generator/ack_generator.dart`.
+
+Named `$defs` entries produce models. A schema with root assertions also
+produces `Root`, or `DocumentRoot` when `$defs/Root` already uses that name.
+A file whose models are all validated value models has no `part` directive and
+no `.g.dart` file. `Model.parse(value)` returns a wrapper whose immutable
+`value` is the validated JSON value, and `encode`, `safeEncode`, and `toJson()`
+validate it again on output. Value models have no typed fields or typed
+`copyWith`. The [`ack_generator` README](https://pub.dev/packages/ack_generator)
+lists every builder option.
+
+#### Find out why a model has no typed fields
+
+In `auto` mode, the generator chooses one output for the entire file. A
+standalone object with `"title": "Person"` produces `Root.value`. The named
+`$defs.Person` above produces `Person.name` and `Person.age`. Moving the
+object under `$defs` changes what the root validates, so keep root assertions
+when the document also serves as a validation contract.
+
+A rule in a different definition can change the result for every model.
+For example, a `pattern` on `Label` requires Unicode validation. The generator
+keeps the original rules and emits validated value models for the file.
+Use `dart run build_runner build --verbose` on the first build or after
+a schema change to see the first reason for each affected file. The builder
+skips unchanged files, so a second run can be silent.
+
+For a tool that needs typed models, check `outputKind` before writing
+`source`. The example below prints the location of the pattern.
+
+```dart
+import 'package:ack_generator/ack_generator.dart';
+
+void main() {
+  final library = generateAckSchemaLibrary(
+    document: {
+      r'$defs': {
+        'Ticket': {'type': 'integer'},
+        'Label': {'type': 'string', 'pattern': '^[A-Z]'},
+      },
+    },
+    documentUri: Uri.parse('https://example.org/ticket.schema.json'),
+    partStem: 'ticket.schema',
+  );
+
+  if (library.outputKind != AckJsonSchemaOutputKind.typed) {
+    for (final reason in library.fallbackDiagnostics) {
+      print('${reason.documentUri}$reason');
+    }
+    return;
+  }
+  print(library.source);
+}
+```
+
+| `outputKind` | What the library contains |
+| --- | --- |
+| `typed` | Annotated schemas with a part directive. Run the model generator to get typed classes. |
+| `schemaOnly` | Annotated schemas without a part, requested with `includeParts: false`. |
+| `validated` | Models with a validated `Object? value` and no generated part. |
+
+`fallbackDiagnostics` lists reasons for automatic fallback. It stays empty
+when you request `model_mode: validated`. If the source schema is invalid,
+generation throws `AckJsonSchemaGenerationException`. Use each diagnostic’s
+`documentUri` and `pointer` to locate the problem in the correct file.
+The importer also supplies a `code` and `keyword` when available.
+
+### Validation errors
+
+When a value fails a keyword of an imported schema, the error is a
+`JsonSchemaValidationError`. It names the failing keyword and locates it in the
+source schema, so callers do not parse the message:
+
+```dart
+final schema = Ack.fromJsonSchema({
+  'properties': {
+    'tags': {
+      'items': {'enum': ['x', 'y']},
+    },
+  },
+});
+final error = schema.safeParse({'tags': ['x', 'z']}).getError();
+if (error is JsonSchemaValidationError) {
+  print(error.keyword); // enum
+  print(error.documentUri); // ack-import:///root.json
+  print(error.pointer); // #/properties/tags/items/enum
+  print(error.keywordLocation); // /properties/tags/items/enum
+  print(error.path); // #/tags/1
+}
+```
+
+`documentUri` and `pointer` follow `$ref` into the referenced document, and
+use the same form as `JsonSchemaImportDiagnostic`. The pointer starts at the
+document root, also inside a subschema that declares its own `$id`. `keyword`
+is empty when the failing subschema is `false`. Only the first failure is
+reported. A root `null` that the source schema rejects returns the standard
+`SchemaConstraintsError` for a missing value, as other non-nullable Ack schemas
+do.
+
+`keywordLocation` is the evaluation path from the root schema to the failing
+keyword. It includes each `$ref` it passed through, so two applicators that
+share a definition report different locations, while their `pointer` is the
+same. It uses the plain JSON Pointer form of the Draft 2020-12
+`keywordLocation` output field, with no `#` and no percent-encoding. It is
+empty when the root schema is `false`.
+
+### Importing json_schema_builder models
+
+The `ack_json_schema_builder` adapter converts between `json_schema_builder`
+schemas and Ack schemas, and its `toAckSchema({baseUri, documents, assertFormats, unicodeNormalizer})`
+accepts the same import options as `Ack.fromJsonSchema()`. Usage, including
+[NFKC normalization](#importing-format), lives in the
+[package README](https://github.com/btwld/ack/blob/main/packages/ack_json_schema_builder/README.md).
+
+Offline regression fixtures pin five A2UI v0.9 protocol schemas, and the upstream JSON Schema Draft 2020-12 test suite passes offline.
+
+## Exporting JSON Schema
+
+Call `toJsonSchema()` on any `AckSchema` instance. This uses the same renderer as `schema.toSchemaModel().toJsonSchema()`. Native schemas emit Draft-7 and imported schemas preserve their resources.
 
 ```dart
 import 'dart:convert';
@@ -41,49 +442,27 @@ void main() {
 }
 ```
 
-> **Building an adapter package?** Most users only need `toJsonSchema()`
-> (above). To convert Ack schemas to another target format, render from
-> `schema.toSchemaModel()` (the canonical `AckSchemaModel`) rather than the JSON
-> Schema map. Start with the [adapter quickstart](/documentation/ack/advanced/schema-converter-quickstart),
-> then use the [complete adapter authoring guide](/documentation/ack/advanced/creating-schema-converter-packages)
-> for architecture and testing guidance.
-
-## Adapter model
-
-Use `toSchemaModel()` for a reusable, target-independent view of an Ack schema:
-
-```dart
-final model = userSchema.toSchemaModel();
-final jsonSchemaMap = model.toJsonSchema();
-
-for (final warning in model.warnings) {
-  print('${warning.code}: ${warning.message}');
-}
-```
-
-`AckSchemaModel` describes the boundary values a schema accepts and exports, keeping adapter metadata such as property ordering and discriminator info. Its JSON Schema renderer emits only generic Draft-7-compatible output; provider-specific hints belong in adapter renderers.
-
 **Output JSON (JSON Schema Object):**
 
 ```json
 {
   "type": "object",
-  "description": "Represents a user in the system",
   "properties": {
     "id": {
       "type": "integer",
-      "description": "Unique user identifier",
-      "exclusiveMinimum": 0
+      "exclusiveMinimum": 0,
+      "description": "Unique user identifier"
     },
     "name": {
       "type": "string",
-      "description": "User's full name",
       "minLength": 2,
-      "maxLength": 50
+      "maxLength": 50,
+      "description": "User's full name"
     },
     "email": {
       "type": "string",
       "format": "email",
+      "pattern": "^(?!\\.)(?!.*\\.\\.)([A-Za-z0-9_'+\\-\\.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$",
       "description": "User's email address"
     },
     "role": {
@@ -100,10 +479,10 @@ for (final warning in model.warnings) {
       "default": true
     },
     "tags": {
+      "description": "List of user tags",
       "anyOf": [
         {
           "type": "array",
-          "description": "List of user tags",
           "items": {
             "type": "string"
           },
@@ -115,10 +494,10 @@ for (final warning in model.warnings) {
       ]
     },
     "age": {
+      "description": "User's age",
       "anyOf": [
         {
           "type": "integer",
-          "description": "User's age",
           "minimum": 0,
           "maximum": 120
         },
@@ -132,12 +511,11 @@ for (final warning in model.warnings) {
     "id",
     "name",
     "email",
-    "role",
-    "isActive",
     "tags",
     "age"
   ],
-  "additionalProperties": false
+  "additionalProperties": false,
+  "description": "Represents a user in the system"
 }
 ```
 
@@ -145,30 +523,34 @@ for (final warning in model.warnings) {
 
 Ack maps its [built-in constraints](/documentation/ack/essentials/validation) to corresponding JSON Schema keywords:
 
-| Ack Constraint or Schema | JSON Schema Keyword | Notes |
+| Ack constraint or schema | JSON Schema keyword | Notes |
 | :----------------------- | :------------------ | :---- |
-| [`minLength(n)`](/documentation/ack/essentials/validation#string-constraints) | `minLength: n` | String |
-| [`maxLength(n)`](/documentation/ack/essentials/validation#string-constraints) | `maxLength: n` | String |
-| [`matches(p)`](/documentation/ack/essentials/validation#string-constraints) | `pattern: p` | String |
-| [`email()`](/documentation/ack/essentials/validation#string-constraints) | `format: email` | String |
-| [`date()`](/documentation/ack/essentials/validation#string-constraints) | `format: date` | String |
-| [`datetime()`](/documentation/ack/essentials/validation#string-constraints) | `format: date-time` | String |
-| [`time()`](/documentation/ack/essentials/validation#string-constraints) | `format: time` | String |
-| [`uri()`](/documentation/ack/essentials/validation#string-constraints) | `format: uri` | String |
-| [`uuid()`](/documentation/ack/essentials/validation#string-constraints) | `format: uuid` | String |
-| [`ipv4()`](/documentation/ack/essentials/validation#string-constraints) | `format: ipv4` | String |
-| [`ipv6()`](/documentation/ack/essentials/validation#string-constraints) | `format: ipv6` | String |
-| [`Ack.enumString([...])`](/documentation/ack/essentials/validation#string-constraints) | `enum: [...]` | String |
-| [`min(n)`](/documentation/ack/essentials/validation#number-constraints) | `minimum: n` | Number |
-| [`max(n)`](/documentation/ack/essentials/validation#number-constraints) | `maximum: n` | Number |
-| [`greaterThan(n)`](/documentation/ack/essentials/validation#number-constraints) | `exclusiveMinimum: n` | Number (exclusive) |
-| [`lessThan(n)`](/documentation/ack/essentials/validation#number-constraints) | `exclusiveMaximum: n` | Number (exclusive) |
-| [`multipleOf(n)`](/documentation/ack/essentials/validation#number-constraints) | `multipleOf: n` | Number |
-| [`minLength(n)`](/documentation/ack/essentials/validation#list-constraints) | `minItems: n` | List (array) |
-| [`maxLength(n)`](/documentation/ack/essentials/validation#list-constraints) | `maxItems: n` | List (array) |
+| `minLength(n)` | `minLength: n` | String |
+| `maxLength(n)` | `maxLength: n` | String |
+| `length(n)` | `minLength: n`, `maxLength: n` | String |
+| `matches(p)` | `pattern: p` | String |
+| `contains(s)`, `startsWith(s)`, `endsWith(s)` | Escaped `pattern` | String |
+| `email()` | `format: email` | String |
+| `date()` | `format: date` | String |
+| `datetime()` | `format: date-time` | String |
+| `time()` | `pattern: ^(?:[01][0-9]\|2[0-3]):[0-5][0-9]:[0-5][0-9]$` | String |
+| `uri()` | `format: uri` | String |
+| `uuid()` | `format: uuid` | String |
+| `ipv4()` | `format: ipv4` | String |
+| `ipv6()` | `format: ipv6` | String |
+| `ip()` | `anyOf` of `format: ipv4` and `format: ipv6` | String |
+| `Ack.enumString([...])` | `enum: [...]` | String |
+| `min(n)` | `minimum: n` | Number |
+| `max(n)` | `maximum: n` | Number |
+| `greaterThan(n)` | `exclusiveMinimum: n` | Number (exclusive) |
+| `lessThan(n)` | `exclusiveMaximum: n` | Number (exclusive) |
+| `multipleOf(n)` | `multipleOf: n` | Number |
+| [`minItems(n)`](/documentation/ack/essentials/validation#list-constraints) | `minItems: n` | List (array) |
+| [`maxItems(n)`](/documentation/ack/essentials/validation#list-constraints) | `maxItems: n` | List (array) |
+| [`length(n)`](/documentation/ack/essentials/validation#list-constraints) | `minItems: n`, `maxItems: n` | List (array) |
 | [`unique()`](/documentation/ack/essentials/validation#list-constraints) | `uniqueItems: true` | List (array) |
 | [`nullable()`](/documentation/ack/essentials/schemas#optional-vs-nullable) | `anyOf: [<schema>, {type: null}]` | Any schema |
-| `withDefault(v)` | `default: v` | JSON/export-safe defaults only in `AckSchemaModel`; unsupported defaults are omitted with a warning |
+| [`withDefault(v)`](/documentation/ack/essentials/schemas#defaults) | `default: v` | JSON/export-safe defaults only in `AckSchemaModel`; unsupported defaults are omitted with a warning |
 | `describe(d)` | `description: d` | Any schema |
 | [`Ack.integer()`](/documentation/ack/essentials/schemas#number) | `type: integer` | Type |
 | [`Ack.double()`](/documentation/ack/essentials/schemas#number) | `type: number` | Type |
@@ -178,58 +560,44 @@ Ack maps its [built-in constraints](/documentation/ack/essentials/validation) to
 | [`Ack.object(...)`](/documentation/ack/essentials/schemas#object) | `type: object`, `properties: {...}`, `required: [...]` | Type |
 | [`Ack.lazy(...)`](/documentation/ack/essentials/schemas#recursive-schemas) | `definitions`, `$ref` | Recursive type |
 
+The constraint names link to [Validation Rules](/documentation/ack/essentials/validation), which defines each one.
+
 ## Shape stability notes
 
 `toJsonSchema()` renders generic Draft-7 JSON Schema with stable nullability rules:
 
-- Primitive/object/list/enum schemas marked with `.nullable()` are emitted as:
-  - `anyOf: [<base-schema>, { "type": "null" }]`
-- `Ack.anyOf([...]).nullable()` is emitted as
-  `anyOf: [{ "anyOf": [...] }, { "type": "null" }]`
-- `Ack.discriminated(...)` is emitted as `anyOf` with effective object
-  branches. Each branch contains the exact required discriminator `const`.
-- `Ack.discriminated(...).nullable()` wraps that `anyOf` union with a second
-  `{ "type": "null" }` branch.
-- `Ack.lazy(name, ...)` is emitted as a Draft-7 `definitions` entry and local
-  `$ref` values such as `{ "$ref": "#/definitions/Category" }`.
-- Non-null lazy refs that carry metadata such as `description` use `allOf`
-  around the `$ref` so Draft-7 validators do not ignore that metadata as a
-  `$ref` sibling. Nullable lazy refs keep metadata beside the top-level `anyOf`.
+| Ack schema | Exported shape |
+| --- | --- |
+| Primitive, object, list or enum with `.nullable()` | `anyOf: [<base-schema>, { "type": "null" }]` |
+| `Ack.anyOf([...]).nullable()` | `anyOf: [{ "anyOf": [...] }, { "type": "null" }]` |
+| `Ack.discriminated(...)` | `anyOf` with effective object branches. Each branch contains the exact required discriminator `const`. |
+| `Ack.discriminated(...).nullable()` | The `anyOf` union wrapped with a second `{ "type": "null" }` branch |
+| `Ack.lazy(name, ...)` | A Draft-7 `definitions` entry and local `$ref` values such as `{ "$ref": "#/definitions/Category" }` |
+| Non-null lazy ref with metadata such as `description` | `allOf` around the `$ref`, so Draft-7 validators do not ignore the metadata as a `$ref` sibling |
+| Nullable lazy ref with metadata | Metadata beside the top-level `anyOf` |
 
-This means nullable enums are represented as:
-
-```json
-{
-  "anyOf": [
-    { "type": "string", "enum": ["admin", "user", "guest"] },
-    { "type": "null" }
-  ]
-}
-```
-
-And nullable discriminated unions are represented as:
-
-```json
-{
-  "anyOf": [
-    { "anyOf": [/* effective discriminated object branches */] },
-    { "type": "null" }
-  ]
-}
-```
-
-If you build consumers that inspect generated schemas, treat nullability and union composition as separate concerns and don't assume enum values always live at the top level.
-
-The nested nullable-union shape is intentional for generic Draft-7 output and matches Zod v4's `toJSONSchema()` renderer. Don't flatten it in `AckSchema.toJsonSchema()`; provider-specific adapters that need a different shape should implement explicit adapter rendering.
+Treat nullability and union composition as separate concerns when you inspect
+exported schemas. For example, a nullable enum keeps its values inside the
+first `anyOf` branch, not at the top level. Don't flatten the nested
+nullable-union shape in `AckSchema.toJsonSchema()`. Provider-specific adapters
+that need a different shape implement their own rendering.
 
 **Limitations:**
 
--   **Custom Constraints:** [`Constraint<T>` + `Validator<T>`](/documentation/ack/how-to-guides/custom-validation)
-    instances added via `.constrain()` are **not** translated to JSON Schema
-    because there is no standard way to represent arbitrary logic.
+-   **Custom Constraints:** a [`Constraint<T>` + `Validator<T>`](/documentation/ack/how-to-guides/custom-validation)
+    added with `.constrain()` exports nothing unless it also mixes in
+    `JsonSchemaSpec`. With the mixin, its `toJsonSchema()` keywords export when
+    the constraint applies to the wire value. A constraint added after a
+    normalizer such as `.trim()`, or on a codec's runtime side (after
+    `.codec(...)`), checks a converted value, so Ack leaves it out of the
+    export. A built-in codec can map some runtime rules to the wire:
+    `Ack.duration()` exports its bounds in milliseconds.
 -   **`additionalProperties`:** `Ack.object(..., additionalProperties: false)`
     becomes `additionalProperties: false`; `additionalProperties: true` is
     emitted as the boolean `true`.
+-   **`Ack.map(valueSchema)`:** Exported as
+    `{"type": "object", "additionalProperties": <value schema>}`. Map keys are
+    always strings, so no `propertyNames` keyword is emitted.
 -   **`Ack.any()`:** Runtime validation accepts non-null JSON-safe values.
     JSON-like adapter exports represent those JSON-compatible values and attach
     an `ack_any_json_boundary` warning to the `AckSchemaModel`.
@@ -240,103 +608,32 @@ The nested nullable-union shape is intentional for generic Draft-7 output and ma
 -   **Date/time range constraints:** Draft-7 has no standard `formatMinimum` or
     `formatMaximum` keywords. Ack validates `.min()` and `.max()` at runtime and
     records schema-model warnings instead of rendering non-standard keywords.
--   **List item nullability:** `Ack.list(...)` does not support nullable item
-    schemas yet. Make the list itself nullable with `Ack.list(item).nullable()`
-    when the whole field may be null.
+-   **List item nullability:** `Ack.list(item)` requires a schema that rejects
+    null items. An imported schema without an explicit non-null type may admit
+    null. Use `Ack.list(item.nullable(value: false))` to explicitly reject null elements,
+    or import the entire array schema to preserve nullable item behavior.
+    Use `Ack.list(item).nullable()` when the whole list may be null.
 -   **Discriminated branches:** `Ack.discriminated(...)` owns the discriminator.
     Branches may omit the discriminator field; compatible `Ack.literal(...)` or
     `Ack.enumString(...)` fields are accepted; generated branches expose the
     exact branch value as `const`.
 
-## Integrating into API documentation
+## Exporting to API documentation
 
-Use the generated JSON Schema map within a larger API documentation structure.
+Embed the exported map in a larger API document:
 
 ```dart
-// Assume you have a function to build the full API spec
-Map<String, dynamic> buildApiSpecification() {
-  final userJsonSchema = userSchema.toJsonSchema();
-
-  return {
-    'schemas': {
-      'User': userJsonSchema
-    },
-    'endpoints': {
-      '/users': {
-        'post': {
-          'summary': 'Create a new user',
-          'requestBody': {
-            'required': true,
-            'content': {
-              'application/json': {
-                // Reference the generated schema
-                'schema': {
-                  '\$ref': '#/schemas/User'
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  };
-}
-
-// Usage
-final fullApiSpec = buildApiSpecification();
-print(JsonEncoder.withIndent('  ').convert(fullApiSpec));
+final apiSpec = {
+  'schemas': {'User': userSchema.toJsonSchema()},
+};
+print(JsonEncoder.withIndent('  ').convert(apiSpec));
 ```
 
-This keeps your validation logic and API documentation in one place.
+## Exporting unions
 
-## Advanced JSON Schema features
-
-### Schema descriptions and metadata
-
-Add descriptions and metadata to your schemas for better documentation:
+`Ack.discriminated(...)` exports as an `anyOf` of its object branches:
 
 ```dart
-final userSchema = Ack.object({
-  'id': Ack.string().uuid().describe('Unique user identifier'),
-  'name': Ack.string().minLength(1).describe('User\'s full name'),
-  'email': Ack.string().email().describe('User\'s email address'),
-  'age': Ack.integer().min(0).max(150).describe('User\'s age in years').optional(),
-}).describe('Represents a user in the system');
-
-final jsonSchema = userSchema.toJsonSchema();
-// Output includes description fields
-```
-
-### Default values in JSON Schema
-
-Schemas with default values include them in the generated JSON Schema:
-
-```dart
-enum Theme { light, dark }
-
-final configSchema = Ack.object({
-  'theme': Ack.enumValues(Theme.values).withDefault(Theme.light),
-  'notifications': Ack.boolean().withDefault(true),
-  'maxItems': Ack.integer().min(1).max(100).withDefault(10),
-});
-
-final jsonSchema = configSchema.toJsonSchema();
-// Output includes "default" properties
-```
-
-### Complex schema patterns
-
-JSON Schema generation works with all Ack schema types:
-
-```dart
-// Union types
-final mixedValueSchema = Ack.anyOf([
-  Ack.string(),
-  Ack.integer(),
-  Ack.boolean(),
-]);
-
-// Discriminated unions
 final shapeSchema = Ack.discriminated(
   discriminatorKey: 'type',
   schemas: {
@@ -350,17 +647,48 @@ final shapeSchema = Ack.discriminated(
   },
 );
 
-// Nested arrays and objects
-final complexSchema = Ack.object({
-  'users': Ack.list(userSchema).minLength(1),
-  'metadata': Ack.object({
-    'version': Ack.string(),
-    'tags': Ack.list(Ack.string()).unique(),
-  }).optional(),
+final shapeJson = shapeSchema.toJsonSchema();
+```
+
+## Default values in JSON Schema
+
+A schema with a [default](/documentation/ack/essentials/schemas#defaults) exports it as `default`:
+
+```dart
+enum Theme { light, dark }
+
+final configSchema = Ack.object({
+  'theme': Ack.enumValues(Theme.values).withDefault(Theme.light),
+  'notifications': Ack.boolean().withDefault(true),
 });
 
-// All produce valid JSON Schema
-final mixedJson = mixedValueSchema.toJsonSchema();
-final shapeJson = shapeSchema.toJsonSchema();
-final complexJson = complexSchema.toJsonSchema();
+final jsonSchema = configSchema.toJsonSchema();
+// Output includes "default" properties
 ```
+
+## Adapter model
+
+Use `toSchemaModel()` for a reusable, target-independent view of an Ack schema.
+`AckSchemaModel` describes the boundary values a schema accepts and exports.
+Native models render as Draft-7-compatible JSON Schema, imported models
+preserve supported Draft 2020-12 resources, and adapter renderers add
+provider-specific hints.
+
+```dart
+final model = userSchema.toSchemaModel();
+final jsonSchemaMap = model.toJsonSchema();
+
+for (final warning in model.allWarnings) {
+  print('${warning.path} ${warning.code}: ${warning.message}');
+}
+```
+
+`model.warnings` holds the node's own warnings. `model.allWarnings` yields the
+node's warnings first, then its definition warnings, then its descendants'
+warnings. It fills null paths with fragment JSON Pointers like `#` and
+`#/anyOf/0/properties/a~1b`, using RFC 6901 token escaping without
+percent-encoding. It rebases any supplied `#`-prefixed path to the warning's
+node and passes other paths through unchanged.
+
+To build an adapter package, see
+[Creating adapter packages](/documentation/ack/advanced/creating-schema-converter-packages).

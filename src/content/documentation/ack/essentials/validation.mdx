@@ -7,19 +7,19 @@ description: Reference Ack's built-in validation constraints for strings, number
 
 Constraints turn "a string" into "an email between 2 and 50 characters." Chain them onto any schema — each comes with a sensible default error message, and you can supply your own (see [Custom Validation](/documentation/ack/how-to-guides/custom-validation)).
 
-## Common constraints
+## `nullable()` and `optional()`
 
-### `nullable()` and `optional()`
+`.nullable()` lets a present field hold `null`. `.optional()` lets a field be omitted. They are not constraints. See [Optional vs nullable](/documentation/ack/essentials/schemas#optional-vs-nullable).
 
-`.nullable()` lets a present field hold `null`; `.optional()` lets it be omitted. These are field-presence modifiers rather than constraints — see [Optional vs nullable](/documentation/ack/essentials/schemas#optional-vs-nullable).
+## Custom constraints
 
-### `constrain(Constraint<T> constraint, {String? message})`
-
-Applies a custom `Constraint<T>` that also implements `Validator<T>`. See the [Custom Validation](/documentation/ack/how-to-guides/custom-validation) guide.
+Use `constrain(Constraint<T> constraint, {String? message})` to apply a custom `Constraint<T>` that also implements `Validator<T>`. See [Creating a value constraint](/documentation/ack/how-to-guides/custom-validation#creating-a-value-constraint).
 
 ## String constraints
 
-Apply these to [`Ack.string()`](/documentation/ack/essentials/schemas#string) schemas.
+Apply these to [`Ack.string()`](/documentation/ack/essentials/schemas#string) schemas. Length
+constraints count Unicode code points. For example, `😀` counts as one,
+and a base letter followed by a combining mark counts as two.
 
 ### `minLength(int min)`
 Requires at least `min` characters.
@@ -62,81 +62,12 @@ Ack.string()
 Ack.string().matches(r'[0-9]+')  // Matches "abc123xyz" ⚠️
 ```
 
-### `contains(String pattern, {String? example, String? message})`
-Requires `pattern` to appear somewhere in the string.
+### `contains(String substring, {String? example, String? message})`
+Requires a literal substring. Use `matches` for regular expressions.
+
 ```dart
-// Password must contain at least one uppercase letter
-Ack.string().contains(r'[A-Z]')
-
-// Password must contain at least one digit
-Ack.string().contains(r'[0-9]')
-```
-
-### `email()`
-Requires a valid email address format.
-```dart
-Ack.string().email()
-```
-
-### `date()`
-Requires a valid date string in `YYYY-MM-DD` format.
-```dart
-Ack.string().date()
-```
-
-### `datetime()`
-Requires a valid ISO 8601 date-time string with a timezone. Announced RFC 3339
-leap seconds are accepted and preserved because this schema returns the input
-`String`. The `Ack.datetime()` codec rejects leap seconds because Dart's
-`DateTime` cannot represent them without normalization.
-```dart
-Ack.string().datetime()
-```
-
-### `time()`
-Requires a valid time string in `HH:MM:SS` format.
-```dart
-Ack.string().time()
-```
-
-### `uri()`
-Requires a valid absolute URI with a scheme and host. This is the network-URI
-subset Ack accepts, rather than every relative or non-host URI permitted by RFC
-3986.
-```dart
-Ack.string().uri()
-```
-
-### `uuid()`
-Requires a valid UUID per RFC 4122.
-```dart
-Ack.string().uuid()
-```
-
-### `ipv4()`
-Requires a valid IPv4 address.
-```dart
-Ack.string().ipv4()
-```
-
-### `ipv6()`
-Requires a valid IPv6 address.
-```dart
-Ack.string().ipv6()
-```
-
-
-
-### `Ack.enumString(List<String> allowedValues)`
-An `Ack` factory (not a fluent method) that creates a `StringSchema` accepting only values in `allowedValues`. Use for ad-hoc string lists; prefer `Ack.enumValues(MyEnum.values)` when a Dart enum exists.
-```dart
-Ack.enumString(['active', 'inactive', 'pending'])
-```
-
-### `Ack.literal(String value)`
-An `Ack` factory (not a fluent method) that creates a `StringSchema` requiring an exact string match.
-```dart
-Ack.literal('admin')
+Ack.string().contains('.') // Matches "a.b"
+Ack.string().matches(r'[A-Z]') // Matches "Password"
 ```
 
 ### `startsWith(String prefix)`
@@ -151,13 +82,66 @@ Requires the string to end with `suffix`.
 Ack.string().endsWith('.dart')
 ```
 
-### `url()`
-Alias for `uri()`. Requires a valid URL.
+### String formats
+
+These constraints check the format of the string.
+
+#### `email()`
+Requires a valid email address format.
 ```dart
-Ack.string().url()
+Ack.string().email()
 ```
 
-### `ip({int? version})`
+#### `date()`
+Requires a valid date string in `YYYY-MM-DD` format.
+```dart
+Ack.string().date()
+```
+
+#### `datetime()`
+Requires a valid ISO 8601 date-time string with a timezone. Announced RFC 3339
+leap seconds are accepted and preserved because this schema returns the input
+`String`. The `Ack.datetime()` codec rejects leap seconds because Dart's
+`DateTime` cannot represent them without normalization.
+```dart
+Ack.string().datetime()
+```
+
+#### `time()`
+Requires a 24-hour time string in `HH:MM:SS` format with no offset or
+fractional seconds. JSON Schema export uses a `pattern` for this same rule.
+The constraint key is `string_time`.
+```dart
+Ack.string().time()
+```
+
+#### `uri()`
+Requires a valid absolute URI with a scheme and host. This is the network-URI
+subset Ack accepts, rather than every relative or non-host URI permitted by RFC
+3986.
+```dart
+Ack.string().uri()
+```
+
+#### `uuid()`
+Requires a valid UUID per RFC 4122.
+```dart
+Ack.string().uuid()
+```
+
+#### `ipv4()`
+Requires a valid IPv4 address.
+```dart
+Ack.string().ipv4()
+```
+
+#### `ipv6()`
+Requires a valid IPv6 address.
+```dart
+Ack.string().ipv6()
+```
+
+#### `ip({int? version})`
 Requires a valid IP address. Set `version` to `4` or `6` to restrict the version.
 ```dart
 Ack.string().ip()           // Any IP (v4 or v6)
@@ -165,26 +149,33 @@ Ack.string().ip(version: 4) // IPv4 only
 Ack.string().ip(version: 6) // IPv6 only
 ```
 
-## String transformations
+For `Ack.enumString` and `Ack.literal`, see [String](/documentation/ack/essentials/schemas#string).
 
-These methods modify the output value during parsing rather than adding a validation constraint.
+## String normalizers
+
+These methods live directly on `StringSchema` and normalize the string in
+declaration order alongside constraints during both `parse` and `encode`.
+Because they return `StringSchema`, you can continue chaining string
+constraints (`Ack.string().trim().minLength(2)`) and use them inside `@Schemable()`
+models. JSON Schema export omits constraints that apply to trimmed text; see
+[JSON Schema integration](/documentation/ack/advanced/json-schema-integration).
 
 ### `trim()`
-Removes leading and trailing whitespace.
+Removes leading and trailing whitespace on parse and encode.
 ```dart
-Ack.string().trim()
+Ack.string().trim().minLength(2)
 // "  hello  " → "hello"
 ```
 
 ### `toLowerCase()`
-Converts the string to lowercase.
+Converts the string to lowercase on parse and encode.
 ```dart
 Ack.string().toLowerCase()
 // "HELLO" → "hello"
 ```
 
 ### `toUpperCase()`
-Converts the string to uppercase.
+Converts the string to uppercase on parse and encode.
 ```dart
 Ack.string().toUpperCase()
 // "hello" → "HELLO"
@@ -227,7 +218,7 @@ Ack.number().lessThan(100) // < 100
 ```
 
 ### `multipleOf(num factor)`
-Requires a value that is a multiple of `factor`. Integer checks are exact; doubles use a small scale-relative tolerance, so round accumulated floating-point sums (or validate integer units such as cents) before parsing.
+Requires a value that is a multiple of `factor`. The check uses exact arithmetic on the decimal representation. Round accumulated floating-point sums or validate integer units such as cents.
 ```dart
 Ack.integer().multipleOf(5) // Must be divisible by 5
 Ack.double().multipleOf(0.5) // Use factors that avoid floating point rounding issues
@@ -252,6 +243,7 @@ Ack.number().negative() // < 0
 
 ### `safe()` (integer only)
 Requires an integer within JavaScript's safe range (`-2^53+1` to `2^53-1`).
+The constraint key is `number_safe_integer`.
 ```dart
 Ack.integer().safe()
 ```
@@ -259,7 +251,7 @@ Ack.integer().safe()
 ### `finite()`
 Requires a finite number (rejects `infinity` and `NaN`). `Ack.double()` and
 `Ack.number()` enforce this by default; `finite()` is available for
-explicitness and API symmetry.
+explicitness and API symmetry. The constraint key is `number_finite`.
 ```dart
 Ack.double().finite()
 Ack.number().finite()
@@ -269,16 +261,16 @@ Ack.number().finite()
 
 Apply these to [`Ack.list()`](/documentation/ack/essentials/schemas#list) schemas.
 
-### `minLength(int min)`
+### `minItems(int min)`
 Requires at least `min` items.
 ```dart
-Ack.list(Ack.string()).minLength(1)
+Ack.list(Ack.string()).minItems(1)
 ```
 
-### `maxLength(int max)`
+### `maxItems(int max)`
 Requires at most `max` items.
 ```dart
-Ack.list(Ack.integer()).maxLength(10)
+Ack.list(Ack.integer()).maxItems(10)
 ```
 
 ### `length(int count)`
@@ -288,30 +280,32 @@ Ack.list(Ack.boolean()).length(5)
 ```
 
 ### `notEmpty()`
-Requires a non-empty list. Equivalent to `minLength(1)`.
+Requires a non-empty list. Equivalent to `minItems(1)`.
 ```dart
 Ack.list(Ack.object({})).notEmpty()
 ```
 
 ### `unique()`
 Requires all items to be unique. Uses deep structural equality, so nested maps and lists are compared by value.
+The constraint key is `list_unique_items`.
 ```dart
 Ack.list(Ack.string()).unique()
 ```
 
-## Primitive type strictness
+## Primitive inputs and numeric normalization
 
-Primitive schemas (`Ack.string()`, `Ack.integer()`, `Ack.double()`, `Ack.number()`, `Ack.boolean()`) are strict: a value must already match the expected Dart runtime type. Mismatched inputs surface as a `TypeMismatchError` rather than being silently coerced.
+String and boolean schemas require the expected Dart runtime type. Numeric
+schemas require a `num`, but normalize by mathematical value so native and web
+builds behave identically. Non-numeric inputs surface as a `TypeMismatchError`
+rather than being silently coerced.
 
-Each schema maps to a specific runtime type:
-
-| Schema           | Accepted runtime type | Notes                              |
-| ---------------- | --------------------- | ---------------------------------- |
-| `Ack.string()`   | `String`              | rejects `num`, `bool`, etc.        |
-| `Ack.integer()`  | `int`                 | rejects `double` (even `42.0`)     |
-| `Ack.double()`   | `double`              | rejects `int` (even `42`)          |
-| `Ack.number()`   | `num`                 | accepts both `int` and `double`    |
-| `Ack.boolean()`  | `bool`                | rejects `"true"`, `1`, `0`, etc.   |
+| Schema          | Accepted boundary value                         | Runtime value                        |
+| --------------- | ----------------------------------------------- | ------------------------------------ |
+| `Ack.string()`  | `String`                                        | unchanged `String`                   |
+| `Ack.integer()` | finite `num` with no fractional part, lossless  | normalized `int`                     |
+| `Ack.double()`  | finite `num`, exactly representable as `double` | normalized `double`                  |
+| `Ack.number()`  | finite `num`                                    | original `int` or `double`           |
+| `Ack.boolean()` | `bool`                                          | unchanged `bool`                     |
 
 ```dart
 final stringSchema = Ack.string();
@@ -320,13 +314,14 @@ stringSchema.safeParse(123);      // ❌ FAIL: TypeMismatchError
 stringSchema.safeParse(true);     // ❌ FAIL: TypeMismatchError
 
 final intSchema = Ack.integer();
-intSchema.safeParse(42);    // ✅ OK
-intSchema.safeParse('42');  // ❌ FAIL: TypeMismatchError
-intSchema.safeParse(42.0);  // ❌ FAIL: TypeMismatchError (double is not int)
+intSchema.parse(42);       // => 42 (int)
+intSchema.parse(42.0);     // => 42 (int)
+intSchema.safeParse(42.5); // ❌ FAIL: not a mathematical integer
+intSchema.safeParse('42'); // ❌ FAIL: TypeMismatchError
 
 final doubleSchema = Ack.double();
-doubleSchema.safeParse(3.14);  // ✅ OK
-doubleSchema.safeParse(42);    // ❌ FAIL: TypeMismatchError (int is not double)
+doubleSchema.parse(3.14); // => 3.14 (double)
+doubleSchema.parse(42);   // => 42.0 (double)
 
 final numberSchema = Ack.number();
 numberSchema.safeParse(42);    // ✅ OK (int is num)
@@ -334,9 +329,14 @@ numberSchema.safeParse(3.14);  // ✅ OK (double is num)
 numberSchema.safeParse('42');  // ❌ FAIL: TypeMismatchError
 ```
 
-Because `Ack.integer()` and `Ack.double()` do not overlap, use `Ack.number()` when a field may be either an `int` or a `double`. Use `transform`/`codec` only when the boundary value isn't already a `num` (for example, a numeric string).
+`Ack.integer()` and `Ack.double()` overlap for integral values. `Ack.anyOf`
+returns the first successful branch, so order numeric branches according to the
+runtime representation you want. Use `Ack.number()` when validation should
+preserve an input that is already an `int` or `double`. Use `transform`/`codec`
+when the boundary value is not already a `num` (for example, a numeric string).
 
-This strictness makes `anyOf` and discriminated unions reliable — they can distinguish the string `"42"` from the integer `42` without configuration:
+Primitive type checking still lets unions distinguish the string `"42"` from
+the numeric value `42` without configuration:
 
 ```dart
 final stringOrNumber = Ack.anyOf([
@@ -350,35 +350,18 @@ stringOrNumber.safeParse(42);    // ✅ Matches integer branch
 
 ### Converting boundary types
 
-When your boundary payload uses a different shape than your runtime model (for example, ISO strings → `DateTime`, or `"true"`/`"false"` → `bool`), express the conversion explicitly with [`transform`](/documentation/ack/essentials/schemas#transformations) or a `codec`:
-
-```dart
-// Boundary "true"/"false" string → runtime bool
-final boolFromString = Ack.enumString(['true', 'false'])
-  .transform((s) => s == 'true');
-
-boolFromString.safeParse('true');   // ✅ runtime value: true
-boolFromString.safeParse('false');  // ✅ runtime value: false
-boolFromString.safeParse(true);     // ❌ FAIL: string schema rejects bool
-```
-
-Use `schema.codec<R>(decode: ..., encode: ...)` when you also need a reversible encode path back to the boundary type.
+When your boundary payload uses a different shape than your runtime model (for example, ISO strings to `DateTime`, or `"true"`/`"false"` to `bool`), convert explicitly. Use [`transform`](/documentation/ack/how-to-guides/custom-validation#transforming-values-with-transform) for one-way conversion, or a [codec](/documentation/ack/advanced/codecs) when you also need a reversible encode path.
 
 ## Combining constraints
 
-You can chain multiple constraints. Ack evaluates them in the order you apply them.
+Constraints run in the order you apply them. Here `trim()` runs first, so the length checks count the trimmed text.
 
 ```dart
 final usernameSchema = Ack.string()
-  .minLength(3)           // First: check min length
-  .maxLength(20)          // Second: check max length
-  .matches(r'^[a-z0-9_]+$') // Third: require only lowercase letters, digits, or underscores
-  .notEmpty();            // Redundant if minLength(>0) is used, but illustrates chaining
-
-final quantitySchema = Ack.integer()
-  .min(1)         // Must be at least 1
-  .max(100)       // Must be at most 100
-  .multipleOf(1); // Must be an integer (redundant for Ack.integer)
+  .trim()
+  .minLength(3)
+  .maxLength(20)
+  .matches(r'^[a-z0-9_]+$');
 ```
 
 ## Next steps

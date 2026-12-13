@@ -93,6 +93,21 @@ See [`packages/mix_docs_preview/README.md`](packages/mix_docs_preview/README.md)
 | `pnpm start`             | Serve the production build                        |
 | `pnpm check:previews`    | Validate `previews-manifest.json` integrity       |
 
+## Updating the Ack guides
+
+Check out the Ack revision you want to document in a sibling directory named `ack`.
+Run these commands from the website root.
+
+```sh
+node scripts/sync-ack-docs.mjs ../ack
+pnpm test:site
+pnpm build
+```
+
+The script copies the guides and `public/ack/llms.txt`, translates links, and keeps the website’s page titles and descriptions.
+Edit guide text in Ack first. For a new guide, add its route to the script and create the corresponding MDX page and navigation entry.
+Check the version and examples in `components/landing/ack/AckHome.tsx` before opening a pull request.
+
 ## Deployment
 
 The site is deployed to Vercel. `scripts/vercel-build.sh` orchestrates the full build: it installs Flutter at the version pinned in `.fvmrc`, compiles the preview bundle to WASM, copies it into `public/previews/`, validates the manifest, and finally builds the Next.js app.

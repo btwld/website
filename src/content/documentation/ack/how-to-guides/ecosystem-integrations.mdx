@@ -1,0 +1,26 @@
+---
+title: Ecosystem Integrations
+description: Choose an Ack adapter for MCP, Firebase AI or JSON Schema Builder.
+---
+
+# Ecosystem Integrations
+
+Ack's official adapters reuse one `AckSchema` (or a `@Schemable()` model's
+`Model.schema`) in another package. Pick the adapter for your target, then follow
+its README.
+
+| Adapter | Use it to | Learn more |
+| --- | --- | --- |
+| `ack_mcp_dart` | Register [`mcp_dart`](https://pub.dev/packages/mcp_dart) tools with validated, typed input. | [README](https://github.com/btwld/ack/blob/main/packages/ack_mcp_dart/README.md) |
+| `ack_firebase_ai` | Send a response schema to [`firebase_ai`](https://pub.dev/packages/firebase_ai) (Gemini) structured output. | [README](https://github.com/btwld/ack/blob/main/packages/ack_firebase_ai/README.md) |
+| `ack_json_schema_builder` | Convert between `AckSchema` and [`json_schema_builder`](https://pub.dev/packages/json_schema_builder) in both directions. | [README](https://github.com/btwld/ack/blob/main/packages/ack_json_schema_builder/README.md) |
+
+Adapters render the schema for the target. Ack validation stays the authority
+for rules that the target does not enforce, so validate the data with Ack as
+well.
+
+## Building your own adapter package
+
+To translate Ack schemas to another target, such as OpenAPI, Protobuf, GraphQL or
+another LLM SDK, see
+[Creating Adapter Packages](/documentation/ack/advanced/creating-schema-converter-packages).

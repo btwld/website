@@ -43,6 +43,7 @@ test('wires Ack into the shared product shell', () => {
   assert.match(docsMeta, /ack: 'Ack'/)
   assert.match(rootMeta, /ack:[\s\S]*?display: 'hidden'/)
   assert.ok(existsSync(join(root, 'src/app/ack/page.tsx')))
+  assert.match(readFileSync(ackLanding, 'utf8'), /<main id="nextra-skip-nav"/)
   assert.ok(existsSync(join(root, 'src/app/ack/icon.svg')))
   assert.ok(existsSync(join(root, 'public/assets/logo_ack_sidebar.svg')))
   assert.ok(existsSync(join(root, 'public/assets/ack-social.png')))
@@ -52,7 +53,7 @@ test('wires Ack into the shared product shell', () => {
 test('migrates every Ack documentation page into its product namespace', () => {
   const pages = walk(ackContentRoot)
 
-  assert.equal(pages.length, 18)
+  assert.equal(pages.length, 20)
   for (const path of pages) {
     const source = readFileSync(path, 'utf8')
     assert.doesNotMatch(source, /\/documentation\/(?!ack\/)/)
@@ -72,6 +73,7 @@ test('resolves every Ack documentation and landing-page link', () => {
   const sources = [
     ...walk(ackContentRoot).map((path) => ({ path, sourceRoute: routeForContentFile(path) })),
     { path: ackLanding, sourceRoute: '/ack' },
+    { path: join(root, 'public/ack/llms.txt'), sourceRoute: '/ack/llms.txt' },
   ]
   const failures = []
 
@@ -82,7 +84,8 @@ test('resolves every Ack documentation and landing-page link', () => {
       ...[...source.matchAll(/href=["']([^"']+)["']/g)].map((match) => match[1]),
     ]
 
-    for (const href of hrefs) {
+    for (const raw of hrefs) {
+      const href = raw.replace(/^https:\/\/concepta\.dev\//, '/')
       if (/^(https?:|mailto:|#)/.test(href)) continue
 
       const withoutHash = href.split('#')[0].split('?')[0]
@@ -115,42 +118,60 @@ test('features codecs and two-way model generation on Ack entry pages', () => {
 
   for (const source of [landing, overview]) {
     assert.match(source, /Codecs|CODECS/)
-    assert.match(source, /Model code generation|MODEL GENERATION/)
-    assert.match(source, /@AckInfer/)
-    assert.match(source, /@AckModel/)
-    assert.doesNotMatch(source, /@AckType|UserType/)
+    assert.match(source, /model (?:code )?generation/i)
     assert.match(source, /\/documentation\/ack\/advanced\/codecs/)
     assert.match(source, /\/documentation\/ack\/advanced\/typesafe-schemas/)
+    assert.match(source, /\/documentation\/ack\/getting-started\/migration-guide/)
+  }
+  assert.match(landing, /@Schemable/)
+  assert.match(landing, /Ack\.enumValues\(values\)/)
+})
+
+test('keeps the installation, generated parts and AI index on the same Ack release', () => {
+  const read = path => readFileSync(join(ackContentRoot, path + '.mdx'), 'utf8')
+  const install = read('getting-started/installation')
+  const generation = read('advanced/typesafe-schemas')
+  const jsonSchema = read('advanced/json-schema-integration')
+  const index = readFileSync(join(root, 'public/ack/llms.txt'), 'utf8')
+  const version = index.match(/^# Ack (2\.\S+)/)?.[1]
+  assert.ok(version)
+  for (const source of [install, generation, readFileSync(ackLanding, 'utf8')]) {
+    assert.ok(source.includes('dart pub add ack:^' + version))
+  }
+  for (const source of [install, generation]) {
+    assert.ok(source.includes('dev:ack_generator:^' + version))
+    assert.match(source, /part '[\w-]+\.g\.dart';/)
+  }
+  assert.ok(read('reference/api-reference').includes('/documentation/ack/' + version + '/ack/'))
+  assert.match(jsonSchema, /library\.outputKind/)
+  assert.match(jsonSchema, /library\.fallbackDiagnostics/)
+  assert.match(read('getting-started/migration-guide'), /Removed 1\.x and beta annotations/)
+
+  // The migration guide deliberately shows the old API beside its replacement.
+  const current = walk(ackContentRoot)
+    .filter(path => !path.endsWith('migration-guide.mdx'))
+    .map(path => readFileSync(path, 'utf8'))
+  for (const source of [...current, index, readFileSync(ackLanding, 'utf8')]) {
+    assert.doesNotMatch(source, /github\.com\/conceptadev\/ack|@AckType|UserType/)
+    assert.doesNotMatch(source, /@AckInfer|@AckModel|ack_annotations|\.ack\.(?:g\.)?dart|Ack\.enumCodec/)
   }
 })
 
-test('keeps Ack 1.2 setup and generated-part guidance current', () => {
-  const installation = readFileSync(
-    join(ackContentRoot, 'getting-started/installation.mdx'),
-    'utf8',
-  )
-  const generation = readFileSync(
-    join(ackContentRoot, 'advanced/typesafe-schemas.mdx'),
-    'utf8',
-  )
-  const llms = readFileSync(join(root, 'public/ack/llms.txt'), 'utf8')
-  const ackSurface = [
-    readFileSync(ackLanding, 'utf8'),
-    ...walk(ackContentRoot).map((path) => readFileSync(path, 'utf8')),
-  ].join('\n')
-
-  assert.match(installation, /ack: \^1\.2\.0/)
-  assert.match(installation, /ack_annotations: \^1\.2\.0/)
-  assert.match(installation, /ack_generator: \^1\.2\.0/)
-  for (const source of [installation, generation, llms]) {
-    assert.match(source, /part '[-_a-z]+\.ack\.dart';/)
-    assert.match(source, /part '[-_a-z]+\.ack\.g\.dart';/)
-    assert.match(source, /@AckInfer/)
-    assert.match(source, /@AckModel/)
+test('keeps the paths published on pub.dev reachable', async () => {
+  const { default: config } = await import('../next.config.mjs')
+  const redirects = await config.redirects()
+  const prefix = '/documentation/ack/'
+  for (const [old, current] of [
+    ['core-concepts/codecs', 'advanced/codecs'],
+    ['core-concepts/typesafe-schemas', 'advanced/typesafe-schemas'],
+    ['guides/json-schema-integration', 'advanced/json-schema-integration'],
+    ['guides/ecosystem-integrations', 'how-to-guides/ecosystem-integrations'],
+  ]) {
+    const rule = redirects.find(entry => entry.source === prefix + old)
+    assert.equal(rule?.destination, prefix + current)
+    assert.equal(rule.permanent, true)
+    assert.ok(existsSync(join(ackContentRoot, current + '.mdx')))
   }
-  assert.doesNotMatch(ackSurface, /github\.com\/conceptadev\/ack/)
-  assert.doesNotMatch(ackSurface, /@AckType|UserType/)
-  assert.match(llms, /Rename `@AckType\(\)` to `@AckInfer\(\)`/)
 })
 
 test('showcases a User codec round trip across the Ack landing page', () => {

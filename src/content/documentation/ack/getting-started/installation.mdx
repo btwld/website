@@ -5,91 +5,49 @@ description: Install the Ack validation library and its optional two-way model c
 
 # Installing Ack
 
-Ack is a pure-Dart package with no required build step. Add the core library — and, optionally, the code generator for immutable models.
-
-## Add to your project
-
-Add Ack to your project using the Dart CLI:
-
-```bash
-# For Dart projects
-dart pub add ack
-
-# For Flutter projects
-flutter pub add ack
-```
-
-Or add to your `pubspec.yaml` (check [pub.dev](https://pub.dev/packages/ack) for the latest version):
-
-```yaml
-dependencies:
-  ack: ^1.2.0 # Replace with latest version
-```
-
-## Optional code generator
-
-To generate models from Ack schemas or Ack schemas from hand-written models,
-add the annotation and generator packages alongside `ack`:
-
-```bash
-dart pub add ack ack_annotations
-dart pub add --dev ack_generator build_runner
-```
-
-Or add them to your `pubspec.yaml`:
-
-```yaml
-dependencies:
-  ack: ^1.2.0 # Replace with latest version
-  ack_annotations: ^1.2.0 # Replace with latest version
-
-dev_dependencies:
-  ack_generator: ^1.2.0 # Replace with latest version
-  build_runner: ^2.4.0
-```
-
-The generator works in both directions. `@AckInfer()` marks a top-level schema
-and generates an immutable model. `@AckModel()` marks a hand-written class and
-generates a public `<ClassName>Schema` facade, a private Ack codec, and JSON
-helpers. There is no `@AckSchema()` annotation; `AckSchema` is the runtime
-schema type.
-
-```dart
-import 'package:ack/ack.dart';
-import 'package:ack_annotations/ack_annotations.dart';
-
-part 'user.ack.dart';
-part 'user.ack.g.dart';
-
-@AckInfer()
-final userSchema = Ack.object({
-  'name': Ack.string(),
-  'email': Ack.string().email(),
-});
-
-@AckModel()
-final class Account with _$AccountAck {
-  const Account({required this.name});
-  final String name;
-
-  static final fromJson = AccountSchema.fromJson;
-}
-```
-
-Run the generator:
-
-```bash
-dart run build_runner build
-```
-
-See [Model Code Generation](/documentation/ack/advanced/typesafe-schemas) for working
-tutorials, supported shapes, and guidance on choosing a direction.
-
-## Next step
-
-Import `package:ack/ack.dart` and you're ready — the [Quickstart Tutorial](/documentation/ack/getting-started/quickstart-tutorial) takes you from your first schema to handling every validation outcome.
+Install `ack` to validate data in Dart or Flutter. You can use runtime schemas
+without a build step. Add the generator only if you want to generate models
+or schemas.
 
 ## Requirements
 
-- Dart SDK: `>=3.9.0 <4.0.0` for core `ack`
-- Dart SDK: `>=3.9.0 <4.0.0` when using `ack_annotations` / `ack_generator`
+- Dart SDK: `>=3.13.0 <4.0.0` for all Ack packages. Dart 3.13 adds the
+  primary constructors that the class-first examples use.
+- Flutter: `>=3.47.0` (which bundles Dart 3.13.0) for Flutter apps and when
+  using `ack_firebase_ai`.
+
+## Add to your project
+
+Choose the command for your project. These guides use the 2.0.0-beta.5
+prerelease. An unversioned `dart pub add ack` selects the latest stable
+release.
+
+```bash
+# For Dart projects
+dart pub add ack:^2.0.0-beta.5
+
+# For Flutter projects
+flutter pub add ack:^2.0.0-beta.5
+```
+
+Follow the [Quickstart Tutorial](/documentation/ack/getting-started/quickstart-tutorial) to validate your
+first record. If you already use Ack, check the [migration guide](/documentation/ack/getting-started/migration-guide)
+before you regenerate your models.
+
+## Optional code generator
+
+Use matching Ack and generator versions. Run this command from your project root.
+
+```bash
+dart pub add ack:^2.0.0-beta.5 dev:ack_generator:^2.0.0-beta.5 dev:build_runner
+```
+
+1. Import `package:ack/ack.dart` in your source file.
+2. Add a `part` directive that matches the file name. For `user.dart`, use `part 'user.g.dart';`.
+3. Put `@Schemable()` on a top-level schema or a Dart class.
+4. Run `dart run build_runner build`.
+
+There is no `@AckSchema()` annotation. `AckSchema` is the type of a runtime schema.
+
+[Model Code Generation](/documentation/ack/advanced/typesafe-schemas) explains how
+to choose a starting point. For `.schema.json` files, [enable the JSON Schema builder](/documentation/ack/advanced/json-schema-integration#generating-dart-models-from-schemajson-files).
