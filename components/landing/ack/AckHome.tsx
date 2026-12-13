@@ -14,7 +14,7 @@ export function AckHome() {
       <section className="ack-hero ack-shell" aria-labelledby="ack-hero-title">
         <div className="ack-hero-copy">
           <div className="ack-kicker-row">
-            <p className="ack-product-kicker">Dart schemas for every boundary</p>
+            <p className="ack-product-kicker">Ack 2.0.0-beta.5 · Dart and Flutter</p>
           </div>
 
           <h1 id="ack-hero-title">
@@ -65,9 +65,9 @@ export function AckHome() {
                 {'  '}encode: (user) =&gt; user.<span className="tok-call">toMap</span>(),{`\n`}
                 );{`\n\n`}
                 <span className="tok-comment">// User</span>{`\n`}
-                <span className="tok-keyword">final</span> user = userCodec.<span className="tok-call">parse</span>(wireData);{`\n`}
+                <span className="tok-keyword">final</span> user = userCodec.<span className="tok-call">parse</span>(wireData)!;{`\n`}
                 <span className="tok-comment">// JSON-safe</span>{`\n`}
-                <span className="tok-keyword">final</span> json = userCodec.<span className="tok-call">encode</span>(user);
+                <span className="tok-keyword">final</span> json = userCodec.<span className="tok-call">encode</span>(user)!;
               </code></pre>
             </div>
           </div>
@@ -118,7 +118,7 @@ export function AckHome() {
             </div>
             <div className="ack-code-sample">
               <span className="ack-sample-label">Boundary map → validated User</span>
-              <pre tabIndex={0} aria-label="Parse boundary data into User"><code><span className="tok-keyword">final</span> user = userCodec.<span className="tok-call">parse</span>(wireData);{`\n`}print(user.createdAt); <span className="tok-comment">// UTC DateTime</span></code></pre>
+              <pre tabIndex={0} aria-label="Parse boundary data into User"><code><span className="tok-keyword">final</span> user = userCodec.<span className="tok-call">parse</span>(wireData)!;{`\n`}print(user.createdAt); <span className="tok-comment">// UTC DateTime</span></code></pre>
             </div>
           </article>
 
@@ -134,7 +134,7 @@ export function AckHome() {
             </div>
             <div className="ack-code-sample">
               <span className="ack-sample-label">User model → JSON-safe map</span>
-              <pre tabIndex={0} aria-label="Encode User into JSON-safe boundary data"><code><span className="tok-keyword">final</span> json = userCodec.<span className="tok-call">encode</span>(user);{`\n`}print(json['createdAt']); <span className="tok-comment">// ISO String</span></code></pre>
+              <pre tabIndex={0} aria-label="Encode User into JSON-safe boundary data"><code><span className="tok-keyword">final</span> json = userCodec.<span className="tok-call">encode</span>(user)!;{`\n`}print(json['createdAt']); <span className="tok-comment">// ISO String</span></code></pre>
             </div>
           </article>
         </div>
@@ -158,11 +158,10 @@ export function AckHome() {
               <span className="ack-feature-index">Firebase AI / Gemini</span>
               <h3>Guide generation. Then verify it.</h3>
               <p>
-                The shipped Firebase AI adapter turns your Ack schema into
-                <code> responseJsonSchema</code>. After generation, the same schema remains the
-                authoritative runtime validator and codec boundary.
+                The Firebase AI adapter converts your schema to
+                <code> responseJsonSchema</code>. Use the same schema to validate and decode the response.
               </p>
-              <Link href="/documentation/ack/advanced/json-schema-integration">Explore structured output <span aria-hidden="true">→</span></Link>
+              <Link href="/documentation/ack/how-to-guides/ecosystem-integrations">Explore adapters <span aria-hidden="true">→</span></Link>
             </div>
             <div className="ack-mini-code ack-ai-code">
               <span className="ack-sample-label">structured_output.dart · guide → verify</span>
@@ -179,11 +178,11 @@ export function AckHome() {
                 built-in <code>toJsonSchema()</code> path, the Firebase AI adapter, or author a
                 focused adapter for OpenAI and other provider SDKs.
               </p>
-              <Link href="/documentation/ack/advanced/schema-converter-quickstart">Build a provider adapter <span aria-hidden="true">→</span></Link>
+              <Link href="/documentation/ack/advanced/creating-schema-converter-packages">Build a provider adapter <span aria-hidden="true">→</span></Link>
             </div>
             <dl className="ack-provider-list" aria-label="Ack provider adapter paths">
               <div><dt>Canonical model</dt><dd><code>AckSchemaModel</code></dd></div>
-              <div><dt>Ships with</dt><dd>Firebase AI · JSON Schema</dd></div>
+              <div><dt>Adapters</dt><dd>Firebase AI · MCP · JSON Schema Builder</dd></div>
               <div className="is-extensible"><dt>Extend</dt><dd>Your provider adapter</dd></div>
             </dl>
           </article>
@@ -191,13 +190,13 @@ export function AckHome() {
           <article className="ack-feature-card ack-feature-types">
             <div className="ack-feature-copy">
               <span className="ack-feature-index">TWO-WAY MODEL GENERATION</span>
-              <h3>Own the schema—or the class.</h3>
-              <p>Use <code>@AckInfer()</code> to generate an immutable model from a schema, or <code>@AckModel()</code> to derive a validated schema and JSON helpers from your class.</p>
+              <h3>Start with a schema or a class.</h3>
+              <p>Add <code>@Schemable()</code> to a top-level schema to generate a model. Add it to a class to generate its schema and JSON helpers.</p>
               <Link href="/documentation/ack/advanced/typesafe-schemas">Generate models and schemas <span aria-hidden="true">→</span></Link>
             </div>
             <div className="ack-mini-code">
               <span className="ack-sample-label">user_schema.dart · optional generator</span>
-              <pre tabIndex={0} aria-label="Generate a model from a schema or a schema from a model"><code><span className="tok-annotation">@AckInfer</span>(){`\n`}<span className="tok-keyword">final</span> userSchema ={`\n`}  <span className="tok-type">Ack</span>.<span className="tok-call">object</span>(...);{`\n`}<span className="tok-comment">// → User</span>{`\n\n`}<span className="tok-annotation">@AckModel</span>(){`\n`}<span className="tok-keyword">final class</span> Account{`\n`}    <span className="tok-keyword">with</span> _$AccountAck {'{'} ... {'}'}{`\n`}<span className="tok-comment">// → AccountSchema</span></code></pre>
+              <pre tabIndex={0} aria-label="Generate a model from a schema or a schema from a model"><code><span className="tok-annotation">@Schemable</span>(){`\n`}<span className="tok-keyword">final</span> userSchema ={`\n`}  <span className="tok-type">Ack</span>.<span className="tok-call">object</span>(...);{`\n`}<span className="tok-comment">// → User</span>{`\n\n`}<span className="tok-annotation">@Schemable</span>(){`\n`}<span className="tok-keyword">final class</span> Account{`\n`}    <span className="tok-keyword">with</span> _$AccountAck {'{'} ... {'}'}{`\n`}<span className="tok-comment">// → AccountSchema</span></code></pre>
             </div>
           </article>
 
@@ -213,7 +212,7 @@ export function AckHome() {
               <div><dt><code>Ack.datetime()</code></dt><dd>ISO String ↔ UTC DateTime</dd></div>
               <div><dt><code>Ack.uri()</code></dt><dd>String ↔ Uri</dd></div>
               <div><dt><code>Ack.duration()</code></dt><dd>milliseconds int ↔ Duration</dd></div>
-              <div><dt><code>Ack.enumCodec(values)</code></dt><dd>name String ↔ enum value</dd></div>
+              <div><dt><code>Ack.enumValues(values)</code></dt><dd>name String ↔ enum value</dd></div>
               <div className="is-custom"><dt><code>Ack.codec(...)</code></dt><dd>Boundary value ↔ your type</dd></div>
             </dl>
           </article>
@@ -225,12 +224,12 @@ export function AckHome() {
           <div>
             <span className="ack-eyebrow">START WITH ONE BOUNDARY</span>
             <h2 id="ack-cta-title">Make unknown data explicit.</h2>
-            <p>Add Ack, describe the shape you expect, and keep the rest of your Dart code focused on trusted values.</p>
+            <p>Install the 2.0 beta for these examples. If you use Ack 1.x, read the <Link href="/documentation/ack/getting-started/migration-guide">migration guide</Link> first.</p>
           </div>
           <div className="ack-cta-actions">
             <div className="ack-install" aria-label="Install Ack with Dart">
               <span aria-hidden="true">$</span>
-              <code>dart pub add ack</code>
+              <code>dart pub add ack:^2.0.0-beta.5</code>
             </div>
             <Link className="ack-button ack-button-primary" href="/documentation/ack/getting-started/installation">
               Read installation <span aria-hidden="true">→</span>

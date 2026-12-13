@@ -1,85 +1,102 @@
 ---
 title: Quickstart Tutorial
-description: Follow a quickstart that defines, validates, and handles every Ack schema result
+description: Validate a user record and generate a Dart class from the same schema
 ---
 
 # Quickstart Tutorial
 
-This tutorial validates a Dart map — the kind you get from `jsonDecode()` of an API response or a form submission — and handles every outcome.
+Validate a user record before you use it in a Dart app. Start with a map.
+If you want typed fields, generate a `User` class from the same schema.
 
-## Prerequisites
+[Install Ack](/documentation/ack/getting-started/installation) before you begin.
 
-[Install Ack](/documentation/ack/getting-started/installation) in your Dart or Flutter project.
+## 1. Validate a record
 
-## 1. Define a schema
+Save this program as `lib/user.dart`. The `name` key is required.
+You can omit `age`. If you supply it, use a non-negative integer.
 
-Describe the shape you expect. Fields are required unless you mark them `.optional()`.
-
-```dart
+```dart filename="lib/user.dart"
 import 'package:ack/ack.dart';
 
 final userSchema = Ack.object({
-  'name': Ack.string().minLength(2),      // required, min 2 chars
-  'age': Ack.integer().min(0).optional(), // optional, non-negative
+  'name': Ack.string().minLength(2),
+  'age': Ack.integer().min(0).optional(),
 });
-```
-
-See [Schema Types](/documentation/ack/essentials/schemas) and [Validation Rules](/documentation/ack/essentials/validation) for everything you can express.
-
-## 2. Validate data
-
-Call `safeParse()` with the data you received — for example
-`jsonDecode(response.body)`. It returns a `SchemaResult`, so expected validation
-failures stay in normal control flow instead of throwing. For callback,
-transform, and codec failure semantics, see [Error Handling](/documentation/ack/essentials/error-handling).
-
-```dart
-final result = userSchema.safeParse({'name': 'Alice', 'age': 30});
-
-if (result.isOk) {
-  final user = result.getOrThrow();       // validated Map<String, Object?>
-  print('Valid: $user');
-} else {
-  print('Invalid: ${result.getError()}'); // structured error with a path
-}
-```
-
-Prefer exceptions? Use `parse()` instead — it returns the value or throws `AckException`.
-
-## 3. Handle every outcome
-
-A schema accepts valid data and rejects each way it can be wrong. This runnable example checks four inputs:
-
-```dart
-import 'package:ack/ack.dart';
 
 void main() {
-  final userSchema = Ack.object({
-    'name': Ack.string().minLength(2),
-    'age': Ack.integer().min(0).optional(),
-  });
-
-  checkResult(userSchema.safeParse({'name': 'Alice', 'age': 30})); // OK
-  checkResult(userSchema.safeParse({'name': 'Bob'}));              // OK: age omitted
-  checkResult(userSchema.safeParse({'name': 'X', 'age': 25}));     // name too short
-  checkResult(userSchema.safeParse({'age': 40}));                  // name missing
-}
-
-void checkResult(SchemaResult result) {
-  if (result.isOk) {
-    print('OK:     ${result.getOrThrow()}');
-  } else {
-    final error = result.getError();
-    print('FAILED at ${error.path}: ${error.message}'); // path is a JSON Pointer
+  final result = userSchema.safeParse({'name': 'Alice', 'age': 30});
+  if (result.isFail) {
+    print(result.getError());
+    return;
   }
+  final user = result.getOrThrow()!;
+  print(user['name']); // Alice
 }
 ```
 
-See [Error Handling](/documentation/ack/essentials/error-handling) to read and display errors.
+Run the program from your project root.
+
+```bash
+dart run lib/user.dart
+```
+
+`safeParse()` returns a `SchemaResult`. Check for failure before you read the
+validated map. If you prefer to catch an `AckException`, call `parse()`.
+
+## 2. Try missing, null and invalid values
+
+Replace the map passed to `safeParse()` and run the program again.
+
+| Input | Result |
+| --- | --- |
+| `{'name': 'Alice', 'age': 30}` | Prints `Alice`. |
+| `{'name': 'Bob'}` | Prints `Bob`. The map has no `age` key. |
+| `{'name': 'Bob', 'age': null}` | Fails at `#/age`. The key is present, so Ack checks its value. |
+| `{'name': 'X', 'age': 25}` | Fails at `#/name`. The name needs at least two characters. |
+| `{'age': 40}` | Fails at `#/name`. The name is missing. |
+
+To accept both a missing key and an explicit null, use
+`Ack.integer().min(0).optional().nullable()`. See
+[Optional vs nullable](/documentation/ack/essentials/schemas#optional-vs-nullable)
+for the other combinations. [Error Handling](/documentation/ack/essentials/error-handling)
+explains how to display each failure.
+
+## 3. Generate a typed model (optional)
+
+[Install the generator](/documentation/ack/getting-started/installation#optional-code-generator).
+Replace the contents of `lib/user.dart` with this version. The schema
+still checks the same fields. The generated class lets you read `user.name`.
+
+```dart filename="lib/user.dart"
+import 'package:ack/ack.dart';
+
+part 'user.g.dart';
+
+@Schemable()
+final userSchema = Ack.object({
+  'name': Ack.string().minLength(2),
+  'age': Ack.integer().min(0).optional(),
+});
+
+void main() {
+  final user = User.parse({'name': 'Alice', 'age': 30});
+  print(user.name); // Alice
+}
+```
+
+Generate `lib/user.g.dart` and run the program again. It prints `Alice`.
+
+```bash
+dart run build_runner build
+dart run lib/user.dart
+```
+
+Use `User.parse` or `User.safeParse` for external data. The generated
+constructor accepts trusted values without validating them.
 
 ## Next steps
 
-- [Schema Types](/documentation/ack/essentials/schemas) — all available schema types
-- [Validation Rules](/documentation/ack/essentials/validation) — built-in constraints
-- [Custom Validation](/documentation/ack/how-to-guides/custom-validation) — add your own logic
-- [JSON Serialization](/documentation/ack/essentials/json-serialization) — parse and encode JSON
+- [Model Code Generation](/documentation/ack/advanced/typesafe-schemas) shows how to start from an existing Dart class.
+- [JSON Serialization](/documentation/ack/essentials/json-serialization) shows how to read and write JSON.
+- [Validation Rules](/documentation/ack/essentials/validation) lists built-in constraints.
+- [Custom Validation](/documentation/ack/how-to-guides/custom-validation) covers rules that compare several fields.

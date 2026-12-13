@@ -36,6 +36,11 @@ export default withNextra({
             { source: '/documentation/ack/how-to-guides', destination: '/documentation/ack/how-to-guides/flutter-form-validation', permanent: true },
             { source: '/documentation/ack/advanced', destination: '/documentation/ack/advanced/codecs', permanent: true },
             { source: '/documentation/ack/reference', destination: '/documentation/ack/reference/api-reference', permanent: true },
+            // Preserve guide links in Ack packages already published on pub.dev.
+            { source: '/documentation/ack/core-concepts/codecs', destination: '/documentation/ack/advanced/codecs', permanent: true },
+            { source: '/documentation/ack/core-concepts/typesafe-schemas', destination: '/documentation/ack/advanced/typesafe-schemas', permanent: true },
+            { source: '/documentation/ack/guides/json-schema-integration', destination: '/documentation/ack/advanced/json-schema-integration', permanent: true },
+            { source: '/documentation/ack/guides/ecosystem-integrations', destination: '/documentation/ack/how-to-guides/ecosystem-integrations', permanent: true },
             { source: '/documentation/overview/:path*', destination: '/documentation/mix/overview/:path*', permanent: true },
             { source: '/documentation/guides/:path*', destination: '/documentation/mix/guides/:path*', permanent: true },
             { source: '/documentation/widgets/:path*', destination: '/documentation/mix/widgets/:path*', permanent: true },

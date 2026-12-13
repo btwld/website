@@ -8,7 +8,7 @@ const meta = {
     type: 'separator',
     title: 'Adapter Authors',
   },
-  'schema-converter-quickstart': 'Adapter Package Quickstart',
+  'schema-converter-quickstart': { display: 'hidden' },
   'creating-schema-converter-packages': 'Creating Adapter Packages',
 }
 
